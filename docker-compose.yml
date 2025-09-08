@@ -1,0 +1,49 @@
+version: '3.9'
+
+volumes:
+  mongo_data:
+  firebase_credentials:
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    
+  api:
+    build:
+      context: .
+      args:
+        - NODE_ENV=production
+    restart: unless-stopped
+    environment:
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongo:27017/notifications
+      - API_KEY=dev-secret-key
+      - CORS_ORIGIN=http://localhost:5173
+      - NODE_ENV=production
+      # Firebase environment variables will be read from the mounted credentials file
+      - FIREBASE_CREDENTIALS=/run/secrets/firebase-credentials.json
+    ports:
+      - "3000:3000"
+    depends_on:
+      - mongo
+    volumes:
+      # Mount the Firebase service account JSON file as a secret
+      - ./secrets/firebase-credentials.json:/run/secrets/firebase-credentials.json:ro
+
+  # Optional: Add a simple health check service
+  # healthcheck:
+  #   image: alpine:3.14
+  #   command: |
+  #     /bin/sh -c 'apk add --no-cache curl && \
+  #     while ! curl -s http://api:3000/health | grep -q '"'"'ok'"'"'; do \
+  #       echo "Waiting for API to be healthy..."; \
+  #       sleep 5; \
+  #     done; \
+  #     echo "API is healthy!"'
+  #   depends_on:
+  #     - api

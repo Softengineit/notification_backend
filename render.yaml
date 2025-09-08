@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: notification-service
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: NODE_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        fromService:
+          type: secret
+          name: firebase_project_id
+      - key: FIREBASE_CLIENT_EMAIL
+        fromService:
+          type: secret
+          name: firebase_client_email
+      - key: FIREBASE_PRIVATE_KEY
+        fromService:
+          type: secret
+          name: firebase_private_key
+      - key: FIREBASE_DATABASE_URL
+        fromService:
+          type: secret
+          name: firebase_database_url
+      - key: CORS_ORIGIN
+        value: https://votre-frontend.com  # Remplacez par votre URL de production
+      - key: API_KEY
+        fromService:
+          type: secret
+          name: api_key
+    plan: free  # Ou starter, standard, etc. selon vos besoins
+    region: frankfurt  # Choisissez la région la plus proche de vos utilisateurs
+    autoDeploy: true

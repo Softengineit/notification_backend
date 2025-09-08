@@ -1,0 +1,72 @@
+version: '3.9'
+
+volumes:
+  mongo_data:
+  # Firebase credentials will be mounted from host
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      - MONGO_INITDB_DATABASE=notifications
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "'db.runCommand({ ping: 1 })'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongo:27017/notifications
+      - FIREBASE_CREDENTIALS=/run/secrets/firebase-credentials.json
+      # Uncomment and set these if not using the default Firebase database URL
+      # - FIREBASE_DATABASE_URL=https://your-project-id.firebaseio.com
+      # - API_KEY=your-api-key
+      # - CORS_ORIGIN=https://your-frontend-domain.com
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount the Firebase service account JSON file as a secret
+      - ./secrets/firebase-credentials.json:/run/secrets/firebase-credentials.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Optional: Nginx reverse proxy with SSL
+  # nginx:
+  #   image: nginx:alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+  #     - ./certs:/etc/letsencrypt:ro
+  #   depends_on:
+  #     - api
+  #   command: [nginx-debug, '-g', 'daemon off;']
+
+  # Optional: Certbot for SSL certificates
+  # certbot:
+  #   image: certbot/certbot
+  #   volumes:
+  #     - ./certs:/etc/letsencrypt
+  #     - ./certs/lib:/var/lib/letsencrypt
+  #   command: certonly --webroot --webroot-path=/var/www/certbot --email your-email@example.com --agree-tos --no-eff-email -d your-domain.com --force-renewal
+  #   depends_on:
+  #     - nginx

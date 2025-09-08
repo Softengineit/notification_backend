@@ -1,0 +1,101 @@
+name: Deploy notification_backend
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# Empêche les déploiements concurrents
+concurrency:
+  group: deploy-notification_backend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '18.x'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+        
+      - name: Run tests
+        run: npm test
+        
+      - name: Lint code
+        run: npm run lint
+      
+      - name: Copy files to server via SCP
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
+          passphrase: ${{ secrets.SSH_PASSPHRASE || '' }}
+          debug: true
+          source: "."
+          target: "~/notification_backend"
+          rm: true   # Nettoie la cible avant copie
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
+          passphrase: ${{ secrets.SSH_PASSPHRASE || '' }}
+          debug: true
+          script_stop: true
+          script: |
+            set -e
+            cd ~/notification_backend
+            
+            echo "🔧 Configuration des variables d'environnement..."
+            cat > .env <<EOL
+            PORT=3000
+            NODE_ENV=production
+            FIREBASE_PROJECT_ID=${{ secrets.FIREBASE_PROJECT_ID }}
+            FIREBASE_CLIENT_EMAIL=${{ secrets.FIREBASE_CLIENT_EMAIL }}
+            FIREBASE_PRIVATE_KEY='${{ secrets.FIREBASE_PRIVATE_KEY }}'
+            FIREBASE_DATABASE_URL=${{ secrets.FIREBASE_DATABASE_URL }}
+            CORS_ORIGIN=${{ secrets.CORS_ORIGIN || 'https://your-frontend.com' }}
+            ${API_KEY:+API_KEY=${{ secrets.API_KEY }}}
+            EOL
+            
+            echo "🐳 Construction de l'image Docker..."
+            docker build -t notification_backend:latest .
+            
+            echo "🛑 Arrêt de l'ancien conteneur..."
+            docker stop notification_backend || true
+            docker rm notification_backend|| true
+            
+            echo "🚀 Démarrage du nouveau conteneur..."
+            docker run -d \
+              --name notification_backend \
+              -p 3000:3000 \
+              --restart unless-stopped \
+              --env-file .env \
+              notification_backend:latest
+            
+            echo "⏳ Vérification du statut du conteneur..."
+            sleep 5
+            docker ps | grep notification_backend
+            
+            echo "🧹 Nettoyage des images inutilisées..."
+            docker image prune -f
+            
+            echo "✅ Déploiement réussi !"
